@@ -1,0 +1,121 @@
+name: "PoolFuse Ephemeral VM Lease"
+description: "Provision an expiring multi-cloud or GPU VM lease (5m to 30d TTL) with hard per-key dollar and TTL spend fuses, and automatically delete it when the job finishes."
+author: "MonoVPS, LLC"
+branding:
+  icon: "server"
+  color: "blue"
+
+inputs:
+  api-key-id:
+    description: "PoolFuse API key ID (pass from GitHub Secrets)."
+    required: true
+  api-secret:
+    description: "PoolFuse API key secret (pass from GitHub Secrets)."
+    required: true
+  api-url:
+    description: "PoolFuse API origin."
+    required: false
+    default: "https://api.poolfuse.com"
+  credential-id:
+    description: "BYOC connection ID (UUID)."
+    required: true
+  plan:
+    description: "Human-readable catalog plan slug (for example cpx22, s-2vcpu-4gb, g6-standard-2) or native plan ID."
+    required: true
+  region:
+    description: "Provider region or location slug (for example fsn1, nyc3, us-east)."
+    required: true
+  image:
+    description: "Human-readable catalog image slug (for example debian-13, ubuntu-24.04) or native image ID."
+    required: true
+  ttl:
+    description: "Lease TTL duration between 5m and 30d (300 to 2592000 seconds)."
+    required: false
+    default: "30m"
+  max-usd:
+    description: "Per-lease USD ceiling. Note: DigitalOcean reserves max(60s, $0.01) minimum per lease."
+    required: false
+    default: ""
+  ssh-public-key:
+    description: "OpenSSH public key installed on the leased VM."
+    required: true
+  fallback:
+    description: "Optional fallback placement (region=<r>,plan=<p>[,max-hourly-usd=<n>])."
+    required: false
+    default: ""
+  wait-timeout:
+    description: "Maximum time to wait for running state (for example 5m)."
+    required: false
+    default: "5m"
+  poolfuse-version:
+    description: "Pinned npm version of the PoolFuse CLI."
+    required: false
+    default: "0.1.5"
+
+outputs:
+  lease-id:
+    description: "Created PoolFuse lease ID."
+    value: ${{ steps.create.outputs.lease_id }}
+  ipv4:
+    description: "Primary IPv4 address of the leased VM."
+    value: ${{ steps.create.outputs.ipv4 }}
+  ipv6:
+    description: "Primary IPv6 address of the leased VM (if assigned)."
+    value: ${{ steps.create.outputs.ipv6 }}
+  expires-at:
+    description: "RFC 3339 expiration deadline of the lease."
+    value: ${{ steps.create.outputs.expires_at }}
+  provider:
+    description: "Upstream cloud provider slug."
+    value: ${{ steps.create.outputs.provider }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Create PoolFuse lease
+      id: create
+      shell: bash
+      env:
+        POOLFUSE_API_URL: ${{ inputs.api-url }}
+        POOLFUSE_API_KEY_ID: ${{ inputs.api-key-id }}
+        POOLFUSE_API_SECRET: ${{ inputs.api-secret }}
+        PF_CREDENTIAL_ID: ${{ inputs.credential-id }}
+        PF_PLAN: ${{ inputs.plan }}
+        PF_REGION: ${{ inputs.region }}
+        PF_IMAGE: ${{ inputs.image }}
+        PF_TTL: ${{ inputs.ttl }}
+        PF_MAX_USD: ${{ inputs.max-usd }}
+        PF_SSH_PUBLIC_KEY: ${{ inputs.ssh-public-key }}
+        PF_FALLBACK: ${{ inputs.fallback }}
+        PF_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        PF_CLI_VERSION: ${{ inputs.poolfuse-version }}
+      run: |
+        set -euo pipefail
+        ARGS=(
+          lease create
+          --credential "$PF_CREDENTIAL_ID"
+          --plan "$PF_PLAN"
+          --region "$PF_REGION"
+          --image "$PF_IMAGE"
+          --ttl "$PF_TTL"
+          --ssh-public-key "$PF_SSH_PUBLIC_KEY"
+          --json
+        )
+        if [[ -n "$PF_MAX_USD" ]]; then
+          ARGS+=(--max-usd "$PF_MAX_USD")
+        fi
+        if [[ -n "$PF_FALLBACK" ]]; then
+          ARGS+=(--fallback "$PF_FALLBACK")
+        fi
+        OUT="$(npx -y "poolfuse@${PF_CLI_VERSION}" "${ARGS[@]}")"
+        LEASE_ID="$(printf '%s' "$OUT" | jq -r '.lease.id')"
+        if [[ -z "$LEASE_ID" || "$LEASE_ID" == "null" ]]; then
+          echo "::error::Failed to obtain lease ID from PoolFuse"
+          exit 1
+        fi
+        echo "lease_id=$LEASE_ID" >> "$GITHUB_OUTPUT"
+        WAIT_OUT="$(npx -y "poolfuse@${PF_CLI_VERSION}" lease wait "$LEASE_ID" --for running --timeout "$PF_WAIT_TIMEOUT" --json)"
+        echo "ipv4=$(printf '%s' "$WAIT_OUT" | jq -r '.lease.ipv4 // ""')" >> "$GITHUB_OUTPUT"
+        echo "ipv6=$(printf '%s' "$WAIT_OUT" | jq -r '.lease.ipv6 // ""')" >> "$GITHUB_OUTPUT"
+        echo "expires_at=$(printf '%s' "$WAIT_OUT" | jq -r '.lease.expiresAt // ""')" >> "$GITHUB_OUTPUT"
+        echo "provider=$(printf '%s' "$WAIT_OUT" | jq -r '.lease.provider // ""')" >> "$GITHUB_OUTPUT"
