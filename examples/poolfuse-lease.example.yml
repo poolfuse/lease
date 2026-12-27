@@ -1,0 +1,48 @@
+name: Use an expiring PoolFuse lease
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  use-lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Create lease
+        id: lease
+        uses: poolfuse/lease@v1
+        with:
+          api-key-id: ${{ secrets.POOLFUSE_API_KEY_ID }}
+          api-secret: ${{ secrets.POOLFUSE_API_SECRET }}
+          credential-id: ${{ vars.POOLFUSE_CONNECTION_ID }}
+          # Use a catalog slug (for example cpx22, s-2vcpu-4gb, ubuntu-24.04) or a native provider plan/image ID.
+          plan: cpx22
+          region: fsn1
+          image: ubuntu-24.04
+          ttl: 30m
+          # This example uses a key with a daily budget. Add max-usd when the key
+          # has no budget or you want an extra per-lease ceiling.
+          # Native post: auto-cleanup deletes the lease automatically when the job finishes (unless keep: 'true').
+          ssh-public-key: ${{ vars.POOLFUSE_SSH_PUBLIC_KEY }}
+      - name: Install and test on the lease
+        env:
+          LEASE_IPV4: ${{ steps.lease.outputs.ipv4 }}
+        run: printf 'Run your workload on %s\n' "$LEASE_IPV4"
+      - name: Reuse the same lease
+        env:
+          LEASE_ID: ${{ steps.lease.outputs.lease-id }}
+          LEASE_IPV4: ${{ steps.lease.outputs.ipv4 }}
+          LEASE_EXPIRES_AT: ${{ steps.lease.outputs.expires-at }}
+        run: |
+          test -n "$LEASE_ID"
+          printf 'Reuse lease %s on %s until %s\n' "$LEASE_ID" "$LEASE_IPV4" "$LEASE_EXPIRES_AT"
+      - name: Delete lease (optional; idempotent with native post cleanup)
+        if: always()
+        uses: poolfuse/lease/cleanup@v1
+        with:
+          api-key-id: ${{ secrets.POOLFUSE_API_KEY_ID }}
+          api-secret: ${{ secrets.POOLFUSE_API_SECRET }}
+          lease-id: ${{ steps.lease.outputs.lease-id }}

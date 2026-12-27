@@ -1,0 +1,49 @@
+name: Clean up PoolFuse lease
+description: Request immediate lease deletion idempotently and check provider-confirmed absence.
+inputs:
+  api-key-id:
+    description: PoolFuse API key ID.
+    required: true
+  api-secret:
+    description: PoolFuse API key secret.
+    required: false
+    default: ''
+  api-key-secret:
+    description: Alias for api-secret kept for existing workflows. Pass either api-secret or api-key-secret.
+    required: false
+    default: ''
+  api-url:
+    description: PoolFuse API origin.
+    required: false
+    default: https://api.poolfuse.com
+  lease-id:
+    description: The lease-id output of the create action.
+    required: false
+    default: ''
+  cli-version:
+    description: Exact version of the poolfuse npm package to run. Must match the same version used for creation.
+    required: false
+    default: '0.1.6'
+  poolfuse-version:
+    description: Alias for cli-version. When set, overrides the default cli-version.
+    required: false
+    default: ''
+  cli-bundle:
+    description: Absolute path to the same trusted poolfuse.mjs bundle used for creation.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Request deletion and check provider confirmation
+      shell: bash
+      env:
+        INPUT_API-KEY-ID: ${{ inputs.api-key-id }}
+        INPUT_API-SECRET: ${{ inputs.api-secret }}
+        INPUT_API-KEY-SECRET: ${{ inputs.api-key-secret }}
+        INPUT_API-URL: ${{ inputs.api-url }}
+        INPUT_LEASE-ID: ${{ inputs.lease-id }}
+        INPUT_CLI-VERSION: ${{ inputs.cli-version }}
+        INPUT_POOLFUSE-VERSION: ${{ inputs.poolfuse-version }}
+        INPUT_CLI-BUNDLE: ${{ inputs.cli-bundle }}
+      run: node "$GITHUB_ACTION_PATH/../cleanup.mjs"

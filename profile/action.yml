@@ -1,0 +1,54 @@
+name: Profile a workload on a leased VPS
+description: Run a trusted workload over SSH, summarize guest resource observations and optionally write a JSON report
+inputs:
+  host:
+    description: Guest IPv4 address
+    required: true
+  user:
+    description: SSH user
+    required: false
+    default: root
+  ssh-key:
+    description: Path to the SSH private key
+    required: true
+  known-hosts:
+    description: Path to a trusted SSH known_hosts file
+    required: true
+  workload-script:
+    description: Path to a trusted local shell workload script
+    required: true
+  report-file:
+    description: Optional path for a versioned JSON report of observed readiness, workload outcome and resource metrics. The report omits credentials, host details, user names, environment values and workload output.
+    required: false
+  lease-id:
+    description: Optional lease ID to record in the report.
+    required: false
+  plan:
+    description: Optional plan ID to record in the report.
+    required: false
+  image:
+    description: Optional image ID to record in the report.
+    required: false
+  region:
+    description: Optional region to record in the report.
+    required: false
+  workload-revision:
+    description: Optional opaque workload revision to record in the report.
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        INPUT_HOST: ${{ inputs.host }}
+        INPUT_USER: ${{ inputs.user }}
+        INPUT_SSH_KEY: ${{ inputs.ssh-key }}
+        INPUT_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        INPUT_WORKLOAD_SCRIPT: ${{ inputs.workload-script }}
+        INPUT_REPORT_FILE: ${{ inputs.report-file }}
+        INPUT_LEASE_ID: ${{ inputs.lease-id }}
+        INPUT_PLAN: ${{ inputs.plan }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_REGION: ${{ inputs.region }}
+        INPUT_WORKLOAD_REVISION: ${{ inputs.workload-revision }}
+      run: node "$GITHUB_ACTION_PATH/profile.mjs"
